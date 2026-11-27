@@ -7,7 +7,7 @@ import android.os.Handler;
 import android.util.Log;
 import android.widget.Toast;
 
-import androidx.browser.customtabs.CustomTabsIntent;
+import com.wco_fun.wco_wrapper.WebLauncher;
 import androidx.fragment.app.Fragment;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
@@ -93,9 +93,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
             @Override
             public boolean onPreferenceClick(Preference preference) {
                 String url = "https://forms.gle/FK9fKKvkU1955gbW7";
-                CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
-                CustomTabsIntent customTabsIntent = builder.build();
-                customTabsIntent.launchUrl(getActivity(), Uri.parse(url));
+                WebLauncher.open(getActivity(), url);
                 return true;
             }
         });
@@ -136,9 +134,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                     thread.start();
                 } else {
                     String url = "https://github.com/Cxspr/WCO_wrapper/releases";
-                    CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
-                    CustomTabsIntent customTabsIntent = builder.build();
-                    customTabsIntent.launchUrl(getActivity(), Uri.parse(url));
+                    WebLauncher.open(getActivity(), url);
                 }
 
 

@@ -14,7 +14,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
-import androidx.browser.customtabs.CustomTabsIntent;
+import com.wco_fun.wco_wrapper.WebLauncher;
 import androidx.cardview.widget.CardView;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -88,9 +88,7 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
                 public void onClick(View view) {
                     epQueueApplicator();//update hostSeries episode Queue
 
-                    CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
-                    CustomTabsIntent customTabsIntent = builder.build();
-                    customTabsIntent.launchUrl(view.getContext(), Uri.parse(epQueue.get(0).getSrc()));
+                    WebLauncher.open(view.getContext(), epQueue.get(0).getSrc());
 
                     watchDataUpdater();//push changes to watchData
                 }
@@ -220,9 +218,7 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
                         }
                     }
 
-                    CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
-                    CustomTabsIntent customTabsIntent = builder.build();
-                    customTabsIntent.launchUrl(view.getContext(), Uri.parse(url));
+                    WebLauncher.open(view.getContext(), url);
                 }
             });
             playRqst = false;
@@ -257,9 +253,7 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
                     watchData.update(hostSeries);
                     watchData.updateWatchDataJson();
 
-                    CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
-                    CustomTabsIntent customTabsIntent = builder.build();
-                    customTabsIntent.launchUrl(view.getContext(), Uri.parse(url));
+                    WebLauncher.open(view.getContext(), url);
                 }
             });
             nextRqst = false;

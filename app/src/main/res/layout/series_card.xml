@@ -3,6 +3,8 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/frameLayout2"
+    android:focusable="true"
+    android:foreground="@drawable/tv_focus"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:layout_marginLeft="@dimen/margin_small"
@@ -61,6 +63,7 @@
 
                     <ImageButton
                         android:id="@+id/series_card_remove"
+                        android:foreground="@drawable/tv_focus"
                         android:layout_width="0dp"
                         android:layout_height="0dp"
                         android:background="#00FFFFFF"
@@ -128,6 +131,7 @@
 
                     <ImageButton
                         android:id="@+id/series_card_play"
+                        android:foreground="@drawable/tv_focus"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_gravity="center"
@@ -148,6 +152,7 @@
 
                     <ImageButton
                         android:id="@+id/series_card_next"
+                        android:foreground="@drawable/tv_focus"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_gravity="center"

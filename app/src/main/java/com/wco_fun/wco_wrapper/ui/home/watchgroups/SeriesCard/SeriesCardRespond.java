@@ -4,7 +4,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 
-import androidx.browser.customtabs.CustomTabsIntent;
+import com.wco_fun.wco_wrapper.WebLauncher;
 
 import com.wco_fun.wco_wrapper.R;
 import com.wco_fun.wco_wrapper.classes.episode.Episode;

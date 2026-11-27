@@ -7,7 +7,7 @@ import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 
-import androidx.browser.customtabs.CustomTabsIntent;
+import com.wco_fun.wco_wrapper.WebLauncher;
 
 import com.wco_fun.wco_wrapper.R;
 import com.wco_fun.wco_wrapper.classes.episode.Episode;
@@ -79,9 +79,7 @@ public class SeriesCardReflective extends SeriesCard{
                 series.updateLastWatched();
                 series.epUpdater();
 
-                CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
-                CustomTabsIntent customTabsIntent = builder.build();
-                customTabsIntent.launchUrl(view.getContext(), Uri.parse(series.getCurEp().getSrc()));
+                WebLauncher.open(view.getContext(), series.getCurEp().getSrc());
 
                 host.refreshRecycler(watchData);
             }
@@ -111,9 +109,7 @@ public class SeriesCardReflective extends SeriesCard{
                     }
                     Episode refEp = series.popEpQueue();//pull next ep and trigger updater
 
-                    CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
-                    CustomTabsIntent customTabsIntent = builder.build();
-                    customTabsIntent.launchUrl(view.getContext(), Uri.parse(refEp.getSrc()));
+                    WebLauncher.open(view.getContext(), refEp.getSrc());
 
                     watchData.update(series);//notify host of changes
                     watchData.updateWatchDataJson();
