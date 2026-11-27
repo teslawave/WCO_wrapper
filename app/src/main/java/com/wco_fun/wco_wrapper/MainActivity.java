@@ -1,6 +1,10 @@
 package com.wco_fun.wco_wrapper;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.io.FileWriter;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -96,6 +100,44 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
 
         parentDir = String.valueOf(this.getFilesDir());
+
+        //crash reporter: save the stack trace and show it on next launch
+        final File crashFile = new File(parentDir, "crash.txt");
+        final Thread.UncaughtExceptionHandler prevHandler = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override
+            public void uncaughtException(Thread t, Throwable e) {
+                try {
+                    StringWriter sw = new StringWriter();
+                    e.printStackTrace(new PrintWriter(sw));
+                    FileWriter fw = new FileWriter(crashFile);
+                    fw.write(sw.toString());
+                    fw.close();
+                } catch (Exception ignored) {}
+                if (prevHandler != null) prevHandler.uncaughtException(t, e);
+            }
+        });
+        if (crashFile.exists()) {
+            String trace = "";
+            try {
+                java.util.Scanner sc = new java.util.Scanner(crashFile).useDelimiter("\\A");
+                trace = sc.hasNext() ? sc.next() : "";
+                sc.close();
+            } catch (Exception ignored) {}
+            crashFile.delete();
+            if (trace.length() > 1500) trace = trace.substring(0, 1500);
+            final String shown = trace;
+            getWindow().getDecorView().post(new Runnable() {
+                @Override
+                public void run() {
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Last crash")
+                            .setMessage(shown)
+                            .setPositiveButton("OK", null)
+                            .show();
+                }
+            });
+        }
 
         //import Watchlist from files
         if (!(new File(parentDir + "/watchlist.json")).exists()){

@@ -77,8 +77,8 @@ public class PlayerActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                // keep the top-level page on the site; drop ad redirects
-                if (!request.isForMainFrame()) return false;
+                // allow redirects, but block user-initiated jumps to other sites (ads)
+                if (!request.isForMainFrame() || !request.hasGesture()) return false;
                 String host = request.getUrl().getHost();
                 return !sameSite(host, startHost);
             }

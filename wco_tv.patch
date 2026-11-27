@@ -1,0 +1,609 @@
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+new file mode 100644
+index 0000000..327f003
+--- /dev/null
++++ b/.github/workflows/build.yml
+@@ -0,0 +1,19 @@
++name: Build APK
++on:
++  push:
++  workflow_dispatch:
++jobs:
++  build:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-java@v4
++        with:
++          distribution: temurin
++          java-version: '17'
++      - name: Build debug APK
++        run: ./gradlew assembleDebug
++      - uses: actions/upload-artifact@v4
++        with:
++          name: WCO_Wrapper_TV_apk
++          path: app/build/outputs/apk/debug/*.apk
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index becfe58..f1ed391 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -4,11 +4,15 @@
+     package="com.wco_fun.wco_wrapper">
+     <uses-permission android:name="android.permission.INTERNET"/>
+ 
++    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
++    <uses-feature android:name="android.software.leanback" android:required="false" />
++
+     <application
+         android:allowBackup="true"
+         android:dataExtractionRules="@xml/data_extraction_rules"
+         android:fullBackupContent="@xml/backup_rules"
+         android:icon="@mipmap/app_icon_round"
++        android:banner="@mipmap/app_icon"
+         android:label="@string/app_name"
+         android:roundIcon="@mipmap/app_icon_round"
+         android:supportsRtl="true"
+@@ -18,14 +22,23 @@
+             android:name="com.wco_fun.wco_wrapper.MainActivity"
+             android:exported="true"
+             android:label="@string/app_name"
+-            android:screenOrientation="portrait"
++            android:screenOrientation="unspecified"
++            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+             android:theme="@style/Theme.Wco_wrapper.NoActionBar">
+             <intent-filter>
+                 <action android:name="android.intent.action.MAIN" />
+ 
+                 <category android:name="android.intent.category.LAUNCHER" />
++                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+             </intent-filter>
+         </activity>
++
++        <activity
++            android:name="com.wco_fun.wco_wrapper.PlayerActivity"
++            android:exported="false"
++            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
++            android:hardwareAccelerated="true"
++            android:theme="@style/Theme.Wco_wrapper.NoActionBar" />
+     </application>
+ 
+ </manifest>
+\ No newline at end of file
+diff --git a/app/src/main/java/com/wco_fun/wco_wrapper/PlayerActivity.java b/app/src/main/java/com/wco_fun/wco_wrapper/PlayerActivity.java
+new file mode 100644
+index 0000000..4264987
+--- /dev/null
++++ b/app/src/main/java/com/wco_fun/wco_wrapper/PlayerActivity.java
+@@ -0,0 +1,267 @@
++package com.wco_fun.wco_wrapper;
++
++import android.annotation.SuppressLint;
++import android.app.Activity;
++import android.content.Context;
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.SystemClock;
++import android.view.KeyEvent;
++import android.view.MotionEvent;
++import android.view.View;
++import android.view.ViewGroup;
++import android.view.WindowManager;
++import android.webkit.WebChromeClient;
++import android.webkit.WebResourceRequest;
++import android.webkit.WebSettings;
++import android.webkit.WebView;
++import android.webkit.WebViewClient;
++import android.widget.FrameLayout;
++
++/**
++ * Minimal in-app browser for TV. Supports fullscreen video and a remote-driven
++ * pointer: arrow keys move the pointer, OK clicks, Back exits fullscreen / closes.
++ */
++public class PlayerActivity extends Activity {
++    public static final String EXTRA_URL = "url";
++
++    private FrameLayout root;
++    private WebView web;
++    private PointerView pointer;
++    private View customView;
++    private WebChromeClient.CustomViewCallback customCallback;
++    private String startHost;
++
++    private float px, py;
++    private long lastMoveTime;
++    private int moveStreak;
++
++    @SuppressLint("SetJavaScriptEnabled")
++    @Override
++    protected void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
++
++        root = new FrameLayout(this);
++        root.setBackgroundColor(0xFF000000);
++        web = new WebView(this);
++        web.setFocusable(false);
++        web.setFocusableInTouchMode(false);
++        root.addView(web, new FrameLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        pointer = new PointerView(this);
++        pointer.setVisibility(WebLauncher.isTv(this) ? View.VISIBLE : View.GONE);
++        root.addView(pointer, new FrameLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        setContentView(root);
++
++        WebSettings s = web.getSettings();
++        s.setJavaScriptEnabled(true);
++        s.setDomStorageEnabled(true);
++        s.setMediaPlaybackRequiresUserGesture(false);
++        s.setSupportMultipleWindows(false);
++        s.setJavaScriptCanOpenWindowsAutomatically(false);
++        s.setLoadWithOverviewMode(true);
++        s.setUseWideViewPort(true);
++        s.setUserAgentString("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 "
++                + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
++
++        String url = getIntent().getStringExtra(EXTRA_URL);
++        startHost = url == null ? null : Uri.parse(url).getHost();
++
++        web.setWebViewClient(new WebViewClient() {
++            @Override
++            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
++                // keep the top-level page on the site; drop ad redirects
++                if (!request.isForMainFrame()) return false;
++                String host = request.getUrl().getHost();
++                return !sameSite(host, startHost);
++            }
++        });
++        web.setWebChromeClient(new WebChromeClient() {
++            @Override
++            public void onShowCustomView(View view, CustomViewCallback callback) {
++                if (customView != null) {
++                    callback.onCustomViewHidden();
++                    return;
++                }
++                customView = view;
++                customCallback = callback;
++                web.setVisibility(View.GONE);
++                root.addView(view, 0, new FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++            }
++
++            @Override
++            public void onHideCustomView() {
++                if (customView == null) return;
++                root.removeView(customView);
++                customView = null;
++                web.setVisibility(View.VISIBLE);
++                if (customCallback != null) customCallback.onCustomViewHidden();
++                customCallback = null;
++            }
++
++            @Override
++            public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, android.os.Message msg) {
++                return false; // block popups
++            }
++
++            @Override
++            public Bitmap getDefaultVideoPoster() {
++                return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
++            }
++        });
++
++        if (url != null) web.loadUrl(url);
++        root.post(new Runnable() {
++            @Override
++            public void run() {
++                px = root.getWidth() / 2f;
++                py = root.getHeight() / 2f;
++                pointer.set(px, py);
++            }
++        });
++    }
++
++    private static boolean sameSite(String a, String b) {
++        if (a == null || b == null) return false;
++        return a.equals(b) || a.endsWith("." + b) || b.endsWith("." + a)
++                || rootDomain(a).equals(rootDomain(b));
++    }
++
++    private static String rootDomain(String host) {
++        String[] p = host.split("\\.");
++        return p.length >= 2 ? p[p.length - 2] + "." + p[p.length - 1] : host;
++    }
++
++    @Override
++    public boolean dispatchKeyEvent(KeyEvent e) {
++        int code = e.getKeyCode();
++        // fullscreen video: let the video view handle keys except Back
++        if (customView != null) {
++            if (code == KeyEvent.KEYCODE_BACK && e.getAction() == KeyEvent.ACTION_UP) {
++                web.getWebChromeClient().onHideCustomView();
++                return true;
++            }
++            if (code == KeyEvent.KEYCODE_BACK) return true;
++            if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
++                if (e.getAction() == KeyEvent.ACTION_UP) tap(root.getWidth() / 2f, root.getHeight() / 2f);
++                return true;
++            }
++            return super.dispatchKeyEvent(e);
++        }
++
++        switch (code) {
++            case KeyEvent.KEYCODE_DPAD_UP:
++            case KeyEvent.KEYCODE_DPAD_DOWN:
++            case KeyEvent.KEYCODE_DPAD_LEFT:
++            case KeyEvent.KEYCODE_DPAD_RIGHT:
++                if (e.getAction() == KeyEvent.ACTION_DOWN) movePointer(code);
++                return true;
++            case KeyEvent.KEYCODE_DPAD_CENTER:
++            case KeyEvent.KEYCODE_ENTER:
++            case KeyEvent.KEYCODE_BUTTON_A:
++                if (e.getAction() == KeyEvent.ACTION_UP) tap(px, py);
++                return true;
++            case KeyEvent.KEYCODE_MEDIA_PLAY:
++            case KeyEvent.KEYCODE_MEDIA_PAUSE:
++            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
++                if (e.getAction() == KeyEvent.ACTION_UP) tap(root.getWidth() / 2f, root.getHeight() / 2f);
++                return true;
++            case KeyEvent.KEYCODE_BACK:
++                if (e.getAction() == KeyEvent.ACTION_UP) {
++                    if (web.canGoBack()) web.goBack(); else finish();
++                }
++                return true;
++        }
++        return super.dispatchKeyEvent(e);
++    }
++
++    private void movePointer(int code) {
++        long now = SystemClock.uptimeMillis();
++        moveStreak = (now - lastMoveTime < 150) ? Math.min(moveStreak + 1, 12) : 0;
++        lastMoveTime = now;
++        float step = 20f + moveStreak * 10f;
++        int w = root.getWidth(), h = root.getHeight();
++        float edge = 40f;
++        switch (code) {
++            case KeyEvent.KEYCODE_DPAD_LEFT:  px = Math.max(0, px - step); break;
++            case KeyEvent.KEYCODE_DPAD_RIGHT: px = Math.min(w - 1, px + step); break;
++            case KeyEvent.KEYCODE_DPAD_UP:
++                if (py <= edge) web.scrollBy(0, (int) -step); else py = Math.max(0, py - step);
++                break;
++            case KeyEvent.KEYCODE_DPAD_DOWN:
++                if (py >= h - edge) web.scrollBy(0, (int) step); else py = Math.min(h - 1, py + step);
++                break;
++        }
++        pointer.set(px, py);
++    }
++
++    private void tap(float x, float y) {
++        long t = SystemClock.uptimeMillis();
++        MotionEvent down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0);
++        MotionEvent up = MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_UP, x, y, 0);
++        web.dispatchTouchEvent(down);
++        web.dispatchTouchEvent(up);
++        down.recycle();
++        up.recycle();
++    }
++
++    @Override
++    protected void onPause() {
++        super.onPause();
++        web.onPause();
++    }
++
++    @Override
++    protected void onResume() {
++        super.onResume();
++        web.onResume();
++    }
++
++    @Override
++    protected void onDestroy() {
++        root.removeAllViews();
++        web.destroy();
++        super.onDestroy();
++    }
++
++    private static class PointerView extends View {
++        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private float x, y;
++
++        PointerView(Context c) {
++            super(c);
++            setFocusable(false);
++            setClickable(false);
++            fill.setColor(0xAAFF6D00);
++            ring.setColor(0xFFFFFFFF);
++            ring.setStyle(Paint.Style.STROKE);
++            ring.setStrokeWidth(4f);
++        }
++
++        void set(float nx, float ny) {
++            x = nx;
++            y = ny;
++            invalidate();
++        }
++
++        @Override
++        protected void onDraw(Canvas canvas) {
++            canvas.drawCircle(x, y, 18f, fill);
++            canvas.drawCircle(x, y, 18f, ring);
++        }
++
++        @Override
++        public boolean onTouchEvent(MotionEvent event) {
++            return false;
++        }
++    }
++}
+diff --git a/app/src/main/java/com/wco_fun/wco_wrapper/SettingsFragment.java b/app/src/main/java/com/wco_fun/wco_wrapper/SettingsFragment.java
+index 22f8069..28a705e 100644
+--- a/app/src/main/java/com/wco_fun/wco_wrapper/SettingsFragment.java
++++ b/app/src/main/java/com/wco_fun/wco_wrapper/SettingsFragment.java
+@@ -7,7 +7,7 @@ import android.os.Handler;
+ import android.util.Log;
+ import android.widget.Toast;
+ 
+-import androidx.browser.customtabs.CustomTabsIntent;
++import com.wco_fun.wco_wrapper.WebLauncher;
+ import androidx.fragment.app.Fragment;
+ import androidx.preference.Preference;
+ import androidx.preference.PreferenceFragmentCompat;
+@@ -93,9 +93,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
+             @Override
+             public boolean onPreferenceClick(Preference preference) {
+                 String url = "https://forms.gle/FK9fKKvkU1955gbW7";
+-                CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
+-                CustomTabsIntent customTabsIntent = builder.build();
+-                customTabsIntent.launchUrl(getActivity(), Uri.parse(url));
++                WebLauncher.open(getActivity(), url);
+                 return true;
+             }
+         });
+@@ -136,9 +134,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
+                     thread.start();
+                 } else {
+                     String url = "https://github.com/Cxspr/WCO_wrapper/releases";
+-                    CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
+-                    CustomTabsIntent customTabsIntent = builder.build();
+-                    customTabsIntent.launchUrl(getActivity(), Uri.parse(url));
++                    WebLauncher.open(getActivity(), url);
+                 }
+ 
+ 
+diff --git a/app/src/main/java/com/wco_fun/wco_wrapper/WebLauncher.java b/app/src/main/java/com/wco_fun/wco_wrapper/WebLauncher.java
+new file mode 100644
+index 0000000..2ac6fe4
+--- /dev/null
++++ b/app/src/main/java/com/wco_fun/wco_wrapper/WebLauncher.java
+@@ -0,0 +1,43 @@
++package com.wco_fun.wco_wrapper;
++
++import android.app.UiModeManager;
++import android.content.ActivityNotFoundException;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.PackageManager;
++import android.content.res.Configuration;
++import android.net.Uri;
++
++import androidx.browser.customtabs.CustomTabsIntent;
++
++/**
++ * Opens a URL. Uses Chrome Custom Tabs on phones and the in-app PlayerActivity
++ * on Android TV / Google TV (which usually ships without a browser).
++ */
++public final class WebLauncher {
++    private WebLauncher() {}
++
++    public static boolean isTv(Context ctx) {
++        UiModeManager uiMode = (UiModeManager) ctx.getSystemService(Context.UI_MODE_SERVICE);
++        if (uiMode != null && uiMode.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) {
++            return true;
++        }
++        PackageManager pm = ctx.getPackageManager();
++        return pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
++                || !pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
++    }
++
++    public static void open(Context ctx, String url) {
++        if (!isTv(ctx)) {
++            try {
++                new CustomTabsIntent.Builder().build().launchUrl(ctx, Uri.parse(url));
++                return;
++            } catch (ActivityNotFoundException ignored) {
++                // no browser installed, fall through to the in-app player
++            }
++        }
++        Intent intent = new Intent(ctx, PlayerActivity.class);
++        intent.putExtra(PlayerActivity.EXTRA_URL, url);
++        ctx.startActivity(intent);
++    }
++}
+diff --git a/app/src/main/java/com/wco_fun/wco_wrapper/ui/episodes/EpisodeAdapter.java b/app/src/main/java/com/wco_fun/wco_wrapper/ui/episodes/EpisodeAdapter.java
+index 02c8342..09a04d6 100644
+--- a/app/src/main/java/com/wco_fun/wco_wrapper/ui/episodes/EpisodeAdapter.java
++++ b/app/src/main/java/com/wco_fun/wco_wrapper/ui/episodes/EpisodeAdapter.java
+@@ -14,7 +14,7 @@ import android.widget.ProgressBar;
+ import android.widget.TextView;
+ 
+ import androidx.annotation.NonNull;
+-import androidx.browser.customtabs.CustomTabsIntent;
++import com.wco_fun.wco_wrapper.WebLauncher;
+ import androidx.cardview.widget.CardView;
+ import androidx.recyclerview.widget.RecyclerView;
+ 
+@@ -88,9 +88,7 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
+                 public void onClick(View view) {
+                     epQueueApplicator();//update hostSeries episode Queue
+ 
+-                    CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
+-                    CustomTabsIntent customTabsIntent = builder.build();
+-                    customTabsIntent.launchUrl(view.getContext(), Uri.parse(epQueue.get(0).getSrc()));
++                    WebLauncher.open(view.getContext(), epQueue.get(0).getSrc());
+ 
+                     watchDataUpdater();//push changes to watchData
+                 }
+@@ -220,9 +218,7 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
+                         }
+                     }
+ 
+-                    CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
+-                    CustomTabsIntent customTabsIntent = builder.build();
+-                    customTabsIntent.launchUrl(view.getContext(), Uri.parse(url));
++                    WebLauncher.open(view.getContext(), url);
+                 }
+             });
+             playRqst = false;
+@@ -257,9 +253,7 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
+                     watchData.update(hostSeries);
+                     watchData.updateWatchDataJson();
+ 
+-                    CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
+-                    CustomTabsIntent customTabsIntent = builder.build();
+-                    customTabsIntent.launchUrl(view.getContext(), Uri.parse(url));
++                    WebLauncher.open(view.getContext(), url);
+                 }
+             });
+             nextRqst = false;
+diff --git a/app/src/main/java/com/wco_fun/wco_wrapper/ui/episodes/EpisodeSelect.java b/app/src/main/java/com/wco_fun/wco_wrapper/ui/episodes/EpisodeSelect.java
+index 268d822..0321f9a 100644
+--- a/app/src/main/java/com/wco_fun/wco_wrapper/ui/episodes/EpisodeSelect.java
++++ b/app/src/main/java/com/wco_fun/wco_wrapper/ui/episodes/EpisodeSelect.java
+@@ -16,7 +16,7 @@ import android.widget.ImageView;
+ import android.widget.LinearLayout;
+ import android.widget.TextView;
+ 
+-import androidx.browser.customtabs.CustomTabsIntent;
++import com.wco_fun.wco_wrapper.WebLauncher;
+ import androidx.constraintlayout.widget.ConstraintLayout;
+ import androidx.core.content.ContextCompat;
+ import androidx.fragment.app.Fragment;
+diff --git a/app/src/main/java/com/wco_fun/wco_wrapper/ui/home/watchgroups/SeriesCard/SeriesCardReflective.java b/app/src/main/java/com/wco_fun/wco_wrapper/ui/home/watchgroups/SeriesCard/SeriesCardReflective.java
+index 01d0be3..4e28b81 100644
+--- a/app/src/main/java/com/wco_fun/wco_wrapper/ui/home/watchgroups/SeriesCard/SeriesCardReflective.java
++++ b/app/src/main/java/com/wco_fun/wco_wrapper/ui/home/watchgroups/SeriesCard/SeriesCardReflective.java
+@@ -7,7 +7,7 @@ import android.util.TypedValue;
+ import android.view.View;
+ import android.view.ViewGroup;
+ 
+-import androidx.browser.customtabs.CustomTabsIntent;
++import com.wco_fun.wco_wrapper.WebLauncher;
+ 
+ import com.wco_fun.wco_wrapper.R;
+ import com.wco_fun.wco_wrapper.classes.episode.Episode;
+@@ -79,9 +79,7 @@ public class SeriesCardReflective extends SeriesCard{
+                 series.updateLastWatched();
+                 series.epUpdater();
+ 
+-                CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
+-                CustomTabsIntent customTabsIntent = builder.build();
+-                customTabsIntent.launchUrl(view.getContext(), Uri.parse(series.getCurEp().getSrc()));
++                WebLauncher.open(view.getContext(), series.getCurEp().getSrc());
+ 
+                 host.refreshRecycler(watchData);
+             }
+@@ -111,9 +109,7 @@ public class SeriesCardReflective extends SeriesCard{
+                     }
+                     Episode refEp = series.popEpQueue();//pull next ep and trigger updater
+ 
+-                    CustomTabsIntent.Builder builder = new CustomTabsIntent.Builder();
+-                    CustomTabsIntent customTabsIntent = builder.build();
+-                    customTabsIntent.launchUrl(view.getContext(), Uri.parse(refEp.getSrc()));
++                    WebLauncher.open(view.getContext(), refEp.getSrc());
+ 
+                     watchData.update(series);//notify host of changes
+                     watchData.updateWatchDataJson();
+diff --git a/app/src/main/java/com/wco_fun/wco_wrapper/ui/home/watchgroups/SeriesCard/SeriesCardRespond.java b/app/src/main/java/com/wco_fun/wco_wrapper/ui/home/watchgroups/SeriesCard/SeriesCardRespond.java
+index 7ff92d4..76034be 100644
+--- a/app/src/main/java/com/wco_fun/wco_wrapper/ui/home/watchgroups/SeriesCard/SeriesCardRespond.java
++++ b/app/src/main/java/com/wco_fun/wco_wrapper/ui/home/watchgroups/SeriesCard/SeriesCardRespond.java
+@@ -4,7 +4,7 @@ import android.net.Uri;
+ import android.os.Bundle;
+ import android.view.View;
+ 
+-import androidx.browser.customtabs.CustomTabsIntent;
++import com.wco_fun.wco_wrapper.WebLauncher;
+ 
+ import com.wco_fun.wco_wrapper.R;
+ import com.wco_fun.wco_wrapper.classes.episode.Episode;
+diff --git a/app/src/main/res/drawable/tv_focus.xml b/app/src/main/res/drawable/tv_focus.xml
+new file mode 100644
+index 0000000..98f134a
+--- /dev/null
++++ b/app/src/main/res/drawable/tv_focus.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_focused="true">
++        <shape android:shape="rectangle">
++            <stroke android:width="4dp" android:color="#FFFF6D00" />
++            <solid android:color="#33FF6D00" />
++            <corners android:radius="6dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#00000000" />
++        </shape>
++    </item>
++</selector>
+diff --git a/app/src/main/res/layout/series_card.xml b/app/src/main/res/layout/series_card.xml
+index 76ca7c7..8315994 100644
+--- a/app/src/main/res/layout/series_card.xml
++++ b/app/src/main/res/layout/series_card.xml
+@@ -3,6 +3,8 @@
+     xmlns:app="http://schemas.android.com/apk/res-auto"
+     xmlns:tools="http://schemas.android.com/tools"
+     android:id="@+id/frameLayout2"
++    android:focusable="true"
++    android:foreground="@drawable/tv_focus"
+     android:layout_width="wrap_content"
+     android:layout_height="wrap_content"
+     android:layout_marginLeft="@dimen/margin_small"
+@@ -61,6 +63,7 @@
+ 
+                     <ImageButton
+                         android:id="@+id/series_card_remove"
++                        android:foreground="@drawable/tv_focus"
+                         android:layout_width="0dp"
+                         android:layout_height="0dp"
+                         android:background="#00FFFFFF"
+@@ -128,6 +131,7 @@
+ 
+                     <ImageButton
+                         android:id="@+id/series_card_play"
++                        android:foreground="@drawable/tv_focus"
+                         android:layout_width="0dp"
+                         android:layout_height="match_parent"
+                         android:layout_gravity="center"
+@@ -148,6 +152,7 @@
+ 
+                     <ImageButton
+                         android:id="@+id/series_card_next"
++                        android:foreground="@drawable/tv_focus"
+                         android:layout_width="0dp"
+                         android:layout_height="match_parent"
+                         android:layout_gravity="center"
+diff --git a/app/src/main/res/layout/text_row_item.xml b/app/src/main/res/layout/text_row_item.xml
+index 7f48e95..845f72d 100644
+--- a/app/src/main/res/layout/text_row_item.xml
++++ b/app/src/main/res/layout/text_row_item.xml
+@@ -4,6 +4,8 @@
+     android:layout_height="wrap_content"
+     android:layout_marginLeft="@dimen/margin_medium"
+     android:layout_marginRight="@dimen/margin_medium"
++    android:focusable="true"
++    android:foreground="@drawable/tv_focus"
+     android:paddingTop="8dp"
+     android:paddingBottom="8dp">
+ 
+diff --git a/gradlew b/gradlew
+old mode 100644
+new mode 100755
