@@ -86,6 +86,12 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
             view.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View view) {
+                    if (epQueue == null || epQueue.isEmpty()) {
+                        android.widget.Toast.makeText(view.getContext(),
+                                "No episodes loaded. Check your connection or try another domain in Settings.",
+                                android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
                     epQueueApplicator();//update hostSeries episode Queue
 
                     WebLauncher.open(view.getContext(), epQueue.get(0).getSrc());
@@ -208,12 +214,18 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
                 @Override
                 public void onClick(View view) {
                     String url;
+                    if (!hostSeries.hasEp() && episodes.isEmpty()) {
+                        android.widget.Toast.makeText(view.getContext(),
+                                "No episodes loaded. Check your connection or try another domain in Settings.",
+                                android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
                     hostSeries.updateLastWatched();
                     if (hostSeries.hasEp()) {
                         url = hostSeries.getCurEp().getSrc();
                     } else { //update current episode and next to 1 and 2 respectively
                         url = episodes.get(0).getSrc();
-                        for (int i = 0; (i < 3) || (i >= episodes.size()); i++) {
+                        for (int i = 0; (i < 3) && (i < episodes.size()); i++) {
                             hostSeries.addEp(episodes.get(i));//preload with up to 3 episodes
                         }
                     }
