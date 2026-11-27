@@ -1,0 +1,130 @@
+diff --git a/app/src/main/java/com/wco_fun/wco_wrapper/classes/episode/Episode.java b/app/src/main/java/com/wco_fun/wco_wrapper/classes/episode/Episode.java
+index d487aa1..26949d3 100644
+--- a/app/src/main/java/com/wco_fun/wco_wrapper/classes/episode/Episode.java
++++ b/app/src/main/java/com/wco_fun/wco_wrapper/classes/episode/Episode.java
+@@ -16,13 +16,20 @@ public class Episode {
+ 
+     public Episode(Element node) {
+         if (node != null) {
++            if (node.hasClass("dark-episode-item")) { //wco.tv layout
++                Element span = node.selectFirst("span");
++                title = (span != null) ? span.text() : "";
++                String abs = node.absUrl("href");
++                src = abs.isEmpty() ? node.attr("href") : abs;
++                return;
++            }
+             title = node.hasAttr("title")
+                     ? node.attr("title")
+                     : null;
+             src = node.hasAttr("href")
+                     ? node.attr("href")
+                     : null;
+-            if (title.indexOf("Watch ") != -1) {
++            if (title != null && title.indexOf("Watch ") != -1) {
+                 title = title.substring(6);
+             }
+         }
+@@ -32,7 +39,7 @@ public class Episode {
+ 
+     // return true if series has a title and src
+     public boolean isValid() {
+-        return !(title.isEmpty() || src.isEmpty());
++        return title != null && src != null && !(title.isEmpty() || src.isEmpty());
+     }
+ 
+     public String getTitle() {return title;}
+diff --git a/app/src/main/java/com/wco_fun/wco_wrapper/classes/series/Series.java b/app/src/main/java/com/wco_fun/wco_wrapper/classes/series/Series.java
+index 17d32ed..c9eb0aa 100644
+--- a/app/src/main/java/com/wco_fun/wco_wrapper/classes/series/Series.java
++++ b/app/src/main/java/com/wco_fun/wco_wrapper/classes/series/Series.java
+@@ -108,13 +108,11 @@ public class Series {
+                     @Override
+                     public void run() {
+                         try {
+-                            imgUrl = Jsoup.connect(src)
++                            imgUrl = com.wco_fun.wco_wrapper.ui.episodes.ConnectedEpSearchThread.findPoster(
++                                    Jsoup.connect(src)
+                                     .userAgent("Mozilla/5.0 (Windows; U; WindowsNT 5.1; en-US; rv1.8.1.6) Gecko/20070725 Firefox/2.0.0.6")
+                                     .timeout(10000) //10 second timeout
+-                                    .get()
+-                                    .getElementsByClass("img5")
+-                                    .get(0)
+-                                    .attr("src");
++                                    .get());
+                         } catch (IOException e) {
+                             e.printStackTrace();
+                         }
+diff --git a/app/src/main/java/com/wco_fun/wco_wrapper/ui/episodes/ConnectedEpSearchThread.java b/app/src/main/java/com/wco_fun/wco_wrapper/ui/episodes/ConnectedEpSearchThread.java
+index 62ad608..09bd392 100644
+--- a/app/src/main/java/com/wco_fun/wco_wrapper/ui/episodes/ConnectedEpSearchThread.java
++++ b/app/src/main/java/com/wco_fun/wco_wrapper/ui/episodes/ConnectedEpSearchThread.java
+@@ -20,6 +20,8 @@ import java.net.SocketTimeoutException;
+ import java.util.ArrayList;
+ import java.util.Collections;
+ import java.util.Date;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
+ 
+ public class ConnectedEpSearchThread extends Thread {
+     private Handler resHandler;
+@@ -62,8 +64,9 @@ public class ConnectedEpSearchThread extends Thread {
+                 throw new InterruptedException();
+             } //escape clause
+ 
+-            String imgUrl = "https:" + doc.getElementsByClass("img5").get(0).attr("src");
++            String imgUrl = findPoster(doc);
+ 
++            boolean reverse = true;
+             Elements eps = doc.getElementsByClass("cat-eps");
+             for (Element ep: eps) {
+                 ep = ep.child(0);
+@@ -72,11 +75,20 @@ public class ConnectedEpSearchThread extends Thread {
+                     episodes.add(e);
+                 }
+             }
++            if (eps.isEmpty()) { //wco.tv layout
++                for (Element ep : doc.select("a.dark-episode-item")) {
++                    Episode e = new Episode(ep);
++                    if (e.isValid()) {
++                        episodes.add(e);
++                    }
++                }
++                reverse = isDescending(episodes);
++            }
+ 
+             notifyMilestone(episodes.size(), imgUrl);
+             Log.i(TAG, "MILESTONE");
+ 
+-            Collections.reverse(episodes);
++            if (reverse) Collections.reverse(episodes);
+             for(int i = 0; i < episodes.size(); i++){
+                 episodes.get(i).setIdx(i);
+             }
+@@ -96,6 +108,27 @@ public class ConnectedEpSearchThread extends Thread {
+         }
+     }
+ 
++    public static String findPoster(Document doc) {
++        Elements img = doc.getElementsByClass("img5");
++        if (!img.isEmpty()) {
++            String src = img.get(0).attr("src");
++            return src.startsWith("//") ? "https:" + src : src;
++        }
++        Element og = doc.selectFirst("meta[property=og:image]");
++        if (og != null) return og.absUrl("content").isEmpty() ? og.attr("content") : og.absUrl("content");
++        return "";
++    }
++
++    private static int epNum(String title) {
++        Matcher m = Pattern.compile("Episode\\s+(\\d+)", Pattern.CASE_INSENSITIVE).matcher(title);
++        return m.find() ? Integer.parseInt(m.group(1)) : -1;
++    }
++
++    private static boolean isDescending(ArrayList<Episode> list) {
++        if (list.size() < 2) return false;
++        return epNum(list.get(0).getTitle()) > epNum(list.get(list.size() - 1).getTitle());
++    }
++
+     private void notifyResult(ArrayList<Episode> retList){
+         resHandler.post(new Runnable() {
+             @Override
