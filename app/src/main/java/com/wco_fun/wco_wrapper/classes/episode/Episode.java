@@ -16,13 +16,20 @@ public class Episode {
 
     public Episode(Element node) {
         if (node != null) {
+            if (node.hasClass("dark-episode-item")) { //wco.tv layout
+                Element span = node.selectFirst("span");
+                title = (span != null) ? span.text() : "";
+                String abs = node.absUrl("href");
+                src = abs.isEmpty() ? node.attr("href") : abs;
+                return;
+            }
             title = node.hasAttr("title")
                     ? node.attr("title")
                     : null;
             src = node.hasAttr("href")
                     ? node.attr("href")
                     : null;
-            if (title.indexOf("Watch ") != -1) {
+            if (title != null && title.indexOf("Watch ") != -1) {
                 title = title.substring(6);
             }
         }
@@ -32,7 +39,7 @@ public class Episode {
 
     // return true if series has a title and src
     public boolean isValid() {
-        return !(title.isEmpty() || src.isEmpty());
+        return title != null && src != null && !(title.isEmpty() || src.isEmpty());
     }
 
     public String getTitle() {return title;}

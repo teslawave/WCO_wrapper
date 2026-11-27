@@ -108,13 +108,11 @@ public class Series {
                     @Override
                     public void run() {
                         try {
-                            imgUrl = Jsoup.connect(src)
+                            imgUrl = com.wco_fun.wco_wrapper.ui.episodes.ConnectedEpSearchThread.findPoster(
+                                    Jsoup.connect(src)
                                     .userAgent("Mozilla/5.0 (Windows; U; WindowsNT 5.1; en-US; rv1.8.1.6) Gecko/20070725 Firefox/2.0.0.6")
                                     .timeout(10000) //10 second timeout
-                                    .get()
-                                    .getElementsByClass("img5")
-                                    .get(0)
-                                    .attr("src");
+                                    .get());
                         } catch (IOException e) {
                             e.printStackTrace();
                         }

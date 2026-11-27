@@ -20,6 +20,8 @@ import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ConnectedEpSearchThread extends Thread {
     private Handler resHandler;
@@ -62,8 +64,9 @@ public class ConnectedEpSearchThread extends Thread {
                 throw new InterruptedException();
             } //escape clause
 
-            String imgUrl = "https:" + doc.getElementsByClass("img5").get(0).attr("src");
+            String imgUrl = findPoster(doc);
 
+            boolean reverse = true;
             Elements eps = doc.getElementsByClass("cat-eps");
             for (Element ep: eps) {
                 ep = ep.child(0);
@@ -72,11 +75,20 @@ public class ConnectedEpSearchThread extends Thread {
                     episodes.add(e);
                 }
             }
+            if (eps.isEmpty()) { //wco.tv layout
+                for (Element ep : doc.select("a.dark-episode-item")) {
+                    Episode e = new Episode(ep);
+                    if (e.isValid()) {
+                        episodes.add(e);
+                    }
+                }
+                reverse = isDescending(episodes);
+            }
 
             notifyMilestone(episodes.size(), imgUrl);
             Log.i(TAG, "MILESTONE");
 
-            Collections.reverse(episodes);
+            if (reverse) Collections.reverse(episodes);
             for(int i = 0; i < episodes.size(); i++){
                 episodes.get(i).setIdx(i);
             }
@@ -94,6 +106,27 @@ public class ConnectedEpSearchThread extends Thread {
             notifyError(2);
 //            e.printStackTrace();
         }
+    }
+
+    public static String findPoster(Document doc) {
+        Elements img = doc.getElementsByClass("img5");
+        if (!img.isEmpty()) {
+            String src = img.get(0).attr("src");
+            return src.startsWith("//") ? "https:" + src : src;
+        }
+        Element og = doc.selectFirst("meta[property=og:image]");
+        if (og != null) return og.absUrl("content").isEmpty() ? og.attr("content") : og.absUrl("content");
+        return "";
+    }
+
+    private static int epNum(String title) {
+        Matcher m = Pattern.compile("Episode\\s+(\\d+)", Pattern.CASE_INSENSITIVE).matcher(title);
+        return m.find() ? Integer.parseInt(m.group(1)) : -1;
+    }
+
+    private static boolean isDescending(ArrayList<Episode> list) {
+        if (list.size() < 2) return false;
+        return epNum(list.get(0).getTitle()) > epNum(list.get(list.size() - 1).getTitle());
     }
 
     private void notifyResult(ArrayList<Episode> retList){
