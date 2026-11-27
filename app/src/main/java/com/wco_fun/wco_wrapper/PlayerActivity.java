@@ -21,6 +21,17 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.util.Base64;
+
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import android.widget.FrameLayout;
 
 /**
@@ -76,6 +87,13 @@ public class PlayerActivity extends Activity {
 
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageFinished(WebView view, String pageUrl) {
+                if (pageUrl != null && pageUrl.contains("/inc/embed/")) {
+                    view.evaluateJavascript(EMBED_JS, null);
+                }
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 // allow redirects, but block user-initiated jumps to other sites (ads)
                 if (!request.isForMainFrame() || !request.hasGesture()) return false;
@@ -118,7 +136,7 @@ public class PlayerActivity extends Activity {
             }
         });
 
-        if (url != null) web.loadUrl(url);
+        if (url != null) resolveAndLoad(url);
         root.post(new Runnable() {
             @Override
             public void run() {
@@ -127,6 +145,81 @@ public class PlayerActivity extends Activity {
                 pointer.set(px, py);
             }
         });
+    }
+
+    private static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            + "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+    // makes the embedded player fill the screen and starts playback
+    private static final String EMBED_JS =
+            "(function(){var s=document.createElement('style');"
+            + "s.textContent='html,body{margin:0!important;height:100%!important;background:#000!important;"
+            + "overflow:hidden!important}.vjs-fluid{padding-top:0!important}"
+            + ".video-js,video{width:100vw!important;height:100vh!important;max-width:none!important}';"
+            + "document.head.appendChild(s);"
+            + "setTimeout(function(){var v=document.querySelector('video');"
+            + "if(v){try{v.play();}catch(e){}}},800);})();";
+
+    private static String originOf(String url) {
+        Uri u = Uri.parse(url);
+        return u.getScheme() + "://" + u.getHost() + "/";
+    }
+
+    /** Finds the player iframe on an episode page, or null if there isn't one. */
+    private static String findEmbedUrl(String pageUrl) throws Exception {
+        String html = Jsoup.connect(pageUrl)
+                .userAgent(DESKTOP_UA)
+                .referrer(originOf(pageUrl))
+                .timeout(15000)
+                .maxBodySize(0)
+                .execute()
+                .body();
+
+        Element ifr = Jsoup.parse(html, pageUrl).selectFirst("iframe[src*=/inc/embed/]");
+        if (ifr != null) return ifr.absUrl("src");
+
+        // wco.tv hides the iframe in an obfuscated script: base64 numbers minus an offset = characters
+        Matcher arr = Pattern.compile("\\[(\\s*\"[A-Za-z0-9+/=]+\"[^\\]]*)\\]").matcher(html);
+        Matcher off = Pattern.compile("replace\\(/\\\\D/g,\\s*''\\)\\)\\s*-\\s*(\\d+)").matcher(html);
+        if (!arr.find() || !off.find()) return null;
+        long offset = Long.parseLong(off.group(1));
+        StringBuilder sb = new StringBuilder();
+        Matcher item = Pattern.compile("\"([A-Za-z0-9+/=]+)\"").matcher(arr.group(1));
+        while (item.find()) {
+            String digits = new String(Base64.decode(item.group(1), Base64.DEFAULT), StandardCharsets.UTF_8)
+                    .replaceAll("\\D", "");
+            if (digits.isEmpty()) continue;
+            sb.append((char) (Long.parseLong(digits) - offset));
+        }
+        String decoded = new String(sb.toString().getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
+        Element inner = Jsoup.parse(decoded, pageUrl).selectFirst("iframe[src]");
+        return inner == null ? null : inner.absUrl("src");
+    }
+
+    private void resolveAndLoad(final String pageUrl) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String found = null;
+                try {
+                    found = findEmbedUrl(pageUrl);
+                } catch (Throwable ignored) {
+                    // fall back to the full page below
+                }
+                final String embed = (found == null || found.isEmpty()) ? null : found;
+                final String target = (embed != null) ? embed : pageUrl;
+                final Map<String, String> headers = new HashMap<>();
+                headers.put("Referer", originOf(pageUrl));
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (embed != null) startHost = Uri.parse(embed).getHost();
+                        web.loadUrl(target, headers);
+                    }
+                });
+            }
+        }).start();
     }
 
     private static boolean sameSite(String a, String b) {
